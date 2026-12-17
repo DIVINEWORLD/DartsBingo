@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Darts-WM Bingo</title>
+  <style>
+    :root {
+      --bg: #14181c;
+      --cell: #f4efe1;
+      --cell-text: #1b1b1b;
+      --marked: #c8102e;
+      --win: #1f8a3b;
+      --win-ring: #f7d046;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      min-height: 100vh;
+      background: var(--bg);
+      color: #fff;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    h1 { margin: 0 0 4px; font-size: 1.6rem; }
+
+    .hint { margin: 0 0 16px; font-size: .9rem; opacity: .7; text-align: center; }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-auto-rows: 1fr;
+      gap: 4px;
+      width: 100%;
+      max-width: 640px;
+      container-type: inline-size;
+    }
+
+    .cell {
+      /* Square by default, but a long text makes its row (and via 1fr all rows) taller instead of overflowing */
+      min-height: 56px;
+      min-height: calc((100cqw - 16px) / 5);
+      padding: 4px;
+      border: 0;
+      border-radius: 6px;
+      background: var(--cell);
+      color: var(--cell-text);
+      font: inherit;
+      font-size: clamp(.65rem, 2.6vw, 1rem);
+      line-height: 1.2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .cell.marked { background: var(--marked); color: #fff; }
+
+    /* Ring on top of the color so winning lines stay visible for red-green colorblind players */
+    .cell.win { background: var(--win); color: #fff; box-shadow: inset 0 0 0 3px var(--win-ring); font-weight: 700; }
+
+    .cell.free { cursor: default; font-weight: 700; }
+
+    .error { max-width: 640px; padding: 12px; border-radius: 6px; background: var(--marked); }
+  </style>
+</head>
+<body>
+  <h1>Darts-WM Bingo</h1>
+  <p class="hint">Tippe auf ein Feld, um es zu markieren. Neu laden = neue Karte.</p>
+  <div class="board" id="board"></div>
+
+  <script>
+    // Field texts live in fields.txt, one per line; blank lines and duplicates are ignored.
+    // At least 24 distinct texts are needed (the center is free).
+    // Loading a file needs http(s): GitHub Pages or a local server, not a file:// URL.
+    const FIELDS_URL = "fields.txt";
+
+    const SIZE = 5;
+    const CENTER = Math.floor(SIZE * SIZE / 2);
+    const NEEDED = SIZE * SIZE - 1;
+
+    const range = Array.from({ length: SIZE }, (_, i) => i);
+    const LINES = [
+      ...range.map(r => range.map(c => r * SIZE + c)),
+      ...range.map(c => range.map(r => r * SIZE + c)),
+      range.map(i => i * SIZE + i),
+      range.map(i => i * SIZE + (SIZE - 1 - i)),
+    ];
+
+    function shuffle(items) {
+      for (let i = items.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [items[i], items[j]] = [items[j], items[i]];
+      }
+      return items;
+    }
+
+    const board = document.getElementById("board");
+
+    function showError(message) {
+      const error = document.createElement("p");
+      error.className = "error";
+      error.textContent = message;
+      board.replaceWith(error);
+    }
+
+    async function loadTexts() {
+      // no-store so an edited fields.txt shows up on the next reload, not after the cache expires
+      const response = await fetch(FIELDS_URL, { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const lines = (await response.text()).split(/\r?\n/);
+      return [...new Set(lines.map(t => t.trim()).filter(Boolean))];
+    }
+
+    function render(texts) {
+      const picks = shuffle(texts).slice(0, NEEDED);
+      picks.splice(CENTER, 0, null);
+
+      const marked = picks.map((_, i) => i === CENTER);
+
+      const cells = picks.map((text, i) => {
+        if (i === CENTER) {
+          const free = document.createElement("div");
+          free.className = "cell free";
+          free.textContent = "FREI";
+          board.append(free);
+          return free;
+        }
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cell";
+        button.textContent = text;
+        button.addEventListener("click", () => {
+          marked[i] = !marked[i];
+          update();
+        });
+        board.append(button);
+        return button;
+      });
+
+      function update() {
+        const winning = new Set(LINES.filter(line => line.every(i => marked[i])).flat());
+        cells.forEach((cell, i) => {
+          cell.classList.toggle("marked", marked[i]);
+          cell.classList.toggle("win", winning.has(i));
+          if (i !== CENTER) cell.setAttribute("aria-pressed", String(marked[i]));
+        });
+      }
+
+      update();
+    }
+
+    loadTexts().then(
+      texts => texts.length < NEEDED
+        ? showError(`Zu wenige Felder: Es werden mindestens ${NEEDED} verschiedene Texte gebraucht, aktuell sind es ${texts.length}.`)
+        : render(texts),
+      () => showError(`Die Feldtexte (${FIELDS_URL}) konnten nicht geladen werden.`),
+    );
+  </script>
+</body>
+</html>
