@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Darts-WM Bingo</title>
+  <title>Bingo</title>
   <style>
     :root {
       --bg: #14181c;
@@ -29,6 +29,9 @@
     }
 
     h1 { margin: 0 0 4px; font-size: 1.6rem; }
+
+    /* 1rem keeps iOS Safari from zooming in when the dropdown gets focus */
+    .event { margin: 4px 0 8px; padding: 6px 10px; max-width: 100%; border: 0; border-radius: 6px; font: inherit; font-size: 1rem; }
 
     .hint { margin: 0 0 16px; font-size: .9rem; opacity: .7; text-align: center; }
 
@@ -77,15 +80,19 @@
   </style>
 </head>
 <body>
-  <h1>Darts-WM Bingo</h1>
+  <h1>Bingo</h1>
+  <select class="event" id="event" aria-label="Event auswählen" hidden></select>
   <p class="hint">Tippe auf ein Feld, um es zu markieren. Neu laden = neue Karte.</p>
   <div class="board" id="board"></div>
 
   <script>
-    // Field texts live in fields.txt, one per line; blank lines and duplicates are ignored.
-    // At least 24 distinct texts are needed (the center is free).
-    // Loading a file needs http(s): GitHub Pages or a local server, not a file:// URL.
-    const FIELDS_URL = "fields.txt";
+    // events.txt lists one event per line as "Name | file.txt"; the files live in events/
+    // and hold one field text per line (blank lines and duplicates are ignored).
+    // Each event needs at least 24 distinct texts (the center is free).
+    // The chosen event is in the URL (?event=<file name without .txt>); without it the first event is used.
+    // Loading files needs http(s): GitHub Pages or a local server, not a file:// URL.
+    const EVENTS_URL = "events.txt";
+    const EVENTS_DIR = "events/";
 
     const SIZE = 5;
     const CENTER = Math.floor(SIZE * SIZE / 2);
@@ -108,6 +115,7 @@
     }
 
     const board = document.getElementById("board");
+    const picker = document.getElementById("event");
 
     function showError(message) {
       const error = document.createElement("p");
@@ -116,12 +124,26 @@
       board.replaceWith(error);
     }
 
-    async function loadTexts() {
-      // no-store so an edited fields.txt shows up on the next reload, not after the cache expires
-      const response = await fetch(FIELDS_URL, { cache: "no-store" });
+    async function fetchLines(url) {
+      // no-store so an edited file shows up on the next reload, not after the cache expires
+      const response = await fetch(url, { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const lines = (await response.text()).split(/\r?\n/);
-      return [...new Set(lines.map(t => t.trim()).filter(Boolean))];
+      return (await response.text()).split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+    }
+
+    async function loadEvents() {
+      return (await fetchLines(EVENTS_URL)).map(line => {
+        const [name, file = name] = line.split("|").map(part => part.trim());
+        return { name, file, id: file.replace(/\.txt$/i, "") };
+      });
+    }
+
+    function showPicker(events, current) {
+      if (events.length < 2) return;
+      for (const event of events) picker.add(new Option(event.name, event.id, false, event === current));
+      // A reload deals a new card anyway, so switching events is just a reload with another ?event
+      picker.addEventListener("change", () => { location.search = new URLSearchParams({ event: picker.value }); });
+      picker.hidden = false;
     }
 
     function render(texts) {
@@ -162,12 +184,34 @@
       update();
     }
 
-    loadTexts().then(
-      texts => texts.length < NEEDED
-        ? showError(`Zu wenige Felder: Es werden mindestens ${NEEDED} verschiedene Texte gebraucht, aktuell sind es ${texts.length}.`)
-        : render(texts),
-      () => showError(`Die Feldtexte (${FIELDS_URL}) konnten nicht geladen werden.`),
-    );
+    async function start() {
+      let events;
+      try {
+        events = await loadEvents();
+      } catch {
+        return showError(`Die Eventliste (${EVENTS_URL}) konnte nicht geladen werden.`);
+      }
+      if (events.length === 0) return showError(`Die Eventliste (${EVENTS_URL}) ist leer.`);
+
+      const requested = new URLSearchParams(location.search).get("event");
+      const event = events.find(e => e.id === requested) ?? events[0];
+      document.title = `${event.name} Bingo`;
+      showPicker(events, event);
+
+      const path = EVENTS_DIR + event.file;
+      let texts;
+      try {
+        texts = [...new Set(await fetchLines(path))];
+      } catch {
+        return showError(`Die Feldtexte (${path}) konnten nicht geladen werden.`);
+      }
+      if (texts.length < NEEDED) {
+        return showError(`Zu wenige Felder: Es werden mindestens ${NEEDED} verschiedene Texte gebraucht, aktuell sind es ${texts.length}.`);
+      }
+      render(texts);
+    }
+
+    start();
   </script>
 </body>
 </html>
