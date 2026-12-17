@@ -1,1 +1,2 @@
 Darts-WM | darts-wm.txt
+Eurovision | eurovision.txt
